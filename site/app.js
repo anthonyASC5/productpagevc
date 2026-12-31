@@ -27,17 +27,43 @@ const FORMS = {
   notify: { title: 'Get notified', submit: 'Notify me' },
   message: { title: 'Get in touch', submit: 'Send message' }
 };
-// The file each "early access" subject unlocks, and how to install it.
+// The files each "early access" subject unlocks, and how to install them.
+// A file that is not in site/downloads yet shows as "coming soon" until it is added.
 const DOWNLOADS = {
   'SAMPLEGRAB early access': {
-    file: 'downloads/SAMPLEGRAB-Mac.zip',
-    install: 'For Apple silicon and Intel Macs on macOS 14.2 or later. Unzip and quit your DAW. Open Terminal, type bash and a space, drag Install.command into the window, then press Return.'
+    mac: {
+      file: 'downloads/SAMPLEGRAB-Mac.zip',
+      install: 'For Apple silicon and Intel Macs on macOS 14.2 or later. Unzip and quit your DAW. Open Terminal, type bash and a space, drag Install.command into the window, then press Return.'
+    },
+    windows: {
+      file: 'downloads/SAMPLEGRAB-Windows.zip',
+      install: 'Test version for 64-bit Windows 10 or 11. Right-click the zip, choose Properties and tick Unblock if it is there. Unzip and quit your DAW. Double-click Install.bat and choose Yes.'
+    }
   },
   '808er early access': {
-    file: 'downloads/808er-Mac.zip',
-    install: 'For Macs with Apple silicon. Unzip, then move the .component file to Library/Audio/Plug-Ins/Components.'
+    mac: {
+      file: 'downloads/808er-Mac.zip',
+      install: 'For Macs with Apple silicon. Unzip, then move the .component file to Library/Audio/Plug-Ins/Components.'
+    }
   }
 };
+const SYSTEMS = { mac: 'Mac', windows: 'Windows' };
+const isUploaded = file => fetch(file, { method: 'HEAD' }).then(response => response.ok, () => true);
+async function showDownloads(files) {
+  await Promise.all(Object.entries(SYSTEMS).map(async ([system, name]) => {
+    const option = download.querySelector(`[data-system=${system}]`);
+    const item = files[system];
+    option.hidden = !item;
+    if (!item) return;
+    const ready = await isUploaded(item.file);
+    const link = option.querySelector('a');
+    // A link without an address cannot be clicked or focused.
+    if (ready) link.href = item.file; else link.removeAttribute('href');
+    link.querySelector('span').textContent = ready ? `Download for ${name}` : `${name} coming soon`;
+    option.querySelector('p').textContent = ready ? item.install : '';
+  }));
+  download.hidden = false;
+}
 function formKind() {
   const subject = form.subject.value;
   return subject.endsWith(' early access') ? 'download' : subject.endsWith(' release') ? 'notify' : 'message';
@@ -68,6 +94,8 @@ form.onsubmit = async e => {
   const submit = form.querySelector('.submit');
   const status = form.querySelector('[role=status]');
   const report = (state, text) => { status.dataset.state = state; status.textContent = text; };
+  // Remember what was sent, in case the form changes while it is sending.
+  const subject = form.subject.value, kind = formKind();
   submit.disabled = true;
   report('sending', 'Sending…');
   try {
@@ -77,19 +105,15 @@ form.onsubmit = async e => {
     const response = await fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
     if (response.status === 400) return report('error', 'Please check your details, including the email address, and try again.');
     if (!response.ok) throw new Error();
-    if (formKind() === 'download') {
-      const { file, install } = DOWNLOADS[form.subject.value];
-      const link = download.querySelector('a');
-      link.href = file;
-      download.querySelector('p').textContent = install;
+    if (kind === 'download') {
+      await showDownloads(DOWNLOADS[subject]);
       fields.hidden = true;
-      download.hidden = false;
       form.reset();
       report('sent', 'Thanks! Your plugin is ready.');
-      link.focus();
+      download.querySelector('a[href]')?.focus();
       return;
     }
-    if (formKind() === 'notify') {
+    if (kind === 'notify') {
       fields.hidden = true;
       form.reset();
       report('sent', "You're on the list. We'll email you when it's out.");
